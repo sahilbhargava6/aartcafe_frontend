@@ -63,6 +63,31 @@ export function idsForCategoryName(categories: CategoryNode[], name: string): Se
   return ids;
 }
 
+type ApiProductCategories = { categories?: { id: number | string }[] | null; category_id?: number | string | null };
+
+/**
+ * Dashboard category filters: the products the shop shows for a category, i.e. those ticked with it,
+ * anything below it, or a category of the same name. Uses every category ticked on a product, not
+ * only its old single "main" category (which is "All" for most products).
+ */
+export function productsInCategory<P extends ApiProductCategories>(products: P[], rawCategories: ApiCategory[], categoryId: number | string): P[] {
+  const categories = normalizeCategories(rawCategories);
+  const chosen = categories.find((c) => c.id === Number(categoryId));
+  const ids = chosen ? idsForCategoryName(categories, chosen.name) : new Set([Number(categoryId)]);
+  return products.filter((p) => {
+    const own = p.categories?.length ? p.categories.map((c) => Number(c.id)) : p.category_id != null ? [Number(p.category_id)] : [];
+    return own.some((id) => ids.has(id));
+  });
+}
+
+/** Choices for a category dropdown, A–Z, sub-categories shown with their parents ("Varmala › Clutches"). */
+export function categoryOptions(rawCategories: ApiCategory[]): { id: number; label: string }[] {
+  const categories = normalizeCategories(rawCategories);
+  return categories
+    .map((c) => ({ id: c.id, label: pathTo(categories, c).map((x) => x.name.trim()).join(" › ") }))
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: "base" }));
+}
+
 /** One way down from a main category to this one (through the first parent A–Z at each step). */
 export function pathTo<C extends CategoryNode>(categories: C[], category: C): C[] {
   const path = [category];

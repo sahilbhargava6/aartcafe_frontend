@@ -12,7 +12,7 @@ import { useCart } from "@/context/CartContext";
 import { type CategoryNode, normalizeCategories, idsForCategoryName, sameCategoryName, flattenTree, pathTo, childrenOf, mainCategoriesOf } from "@/lib/categories";
 import { buildSearchIndex, searchProducts } from "@/lib/search";
 import { useWishlist } from "@/context/WishlistContext";
-import { Heart, ArrowUpDown, ChevronDown, Flower2, Sparkles, SlidersHorizontal, RotateCcw } from "lucide-react";
+import { Heart, ArrowUpDown, ChevronDown, Flower2, Sparkles, SlidersHorizontal, RotateCcw, X } from "lucide-react";
 
 const CARD_LAYOUTS = [
   { width: 364, height: 455 }, // Aspect ratio 364/455
@@ -77,14 +77,27 @@ export default function Shop() {
   // parents can be reached more than one way); empty = work it out from the category
   const [trail, setTrail] = useState<number[]>([]);
 
-  // Shows a category (null = all products) and writes it to the address bar
+  // Shows a category (null = all products) and writes it to the address bar. Picking a category
+  // ends a search, so the shopper isn't left looking at results for an earlier search.
   const selectCategory = (cat: string | null, path: number[] = []) => {
     setSelectedCategory(cat);
     setTrail(path);
+    setSearchTerm(null);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       if (cat) url.searchParams.set("category", cat);
       else url.searchParams.delete("category");
+      url.searchParams.delete("search");
+      window.history.pushState({}, "", url.toString());
+    }
+  };
+
+  // The "✕ Clear search" button beside "Results for …": back to the products without the search
+  const clearSearch = () => {
+    setSearchTerm(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("search");
       window.history.pushState({}, "", url.toString());
     }
   };
@@ -175,7 +188,9 @@ export default function Shop() {
             attributes: Array.isArray(p.attributes) ? p.attributes : [],
             description: p.description || "",
             isFreeDelivery: !!p.is_free_delivery,
-            isBestseller: !!p.is_bestseller
+            isBestseller: !!p.is_bestseller,
+            // Dashboard → Shop Top Picks (1 = first under "Featured"); null = not picked
+            shopPosition: Number(p.shop_position) > 0 ? Number(p.shop_position) : null
           }));
           setAllProducts(formatted);
           setFilteredProducts(formatted);
@@ -241,8 +256,12 @@ export default function Shop() {
             return (a.title || "").localeCompare(b.title || "", undefined, { numeric: true, sensitivity: "base" });
           case "title-desc":
             return (b.title || "").localeCompare(a.title || "", undefined, { numeric: true, sensitivity: "base" });
-          default:
-            return 0;
+          default: {
+            // "Featured": the Shop Top Picks first, in the order chosen; everything else stays as it was
+            const posA = a.shopPosition ?? Infinity;
+            const posB = b.shopPosition ?? Infinity;
+            return posA === posB ? 0 : posA - posB;
+          }
         }
       });
     }
@@ -684,6 +703,17 @@ export default function Shop() {
                       ? "BESTSELLERS"
                       : "SHOP"}
                   </h1>
+                  {searchTerm && (
+                    <button
+                      type="button"
+                      onClick={clearSearch}
+                      className="font-sans shop-search-clear"
+                      aria-label={`Clear search for ${searchTerm}`}
+                    >
+                      <X size={15} strokeWidth={2.4} />
+                      Clear search
+                    </button>
+                  )}
                 </div>
 
                 <div className="shop-header-actions desktop-only-header-actions" style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
@@ -1397,6 +1427,29 @@ export default function Shop() {
           display: grid;
           grid-template-columns: 294px 1fr;
           gap: 47px;
+        }
+        /* "✕ Clear search" beside "Results for …", easy to spot and tap */
+        .shop-search-clear {
+          align-self: center;
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          min-height: 38px;
+          padding: 6px 16px;
+          border-radius: 999px;
+          border: 1.5px solid #D98A9C;
+          background: #FFF5F7;
+          color: #C45F77;
+          font-size: 15px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+          transition: background-color 0.2s ease, color 0.2s ease;
+        }
+        .shop-search-clear:hover,
+        .shop-search-clear:focus-visible {
+          background: #D98A9C;
+          color: #fff;
         }
         .shop-layout > * {
           min-width: 0;

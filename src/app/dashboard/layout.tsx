@@ -72,6 +72,7 @@ export default function DashboardLayout({
     { name: "WEDDING CELEBRATION", path: "/dashboard/wedding-celebration" },
     { name: "Hero Banner", path: "/dashboard/hero-featured" },
     { name: "Bestsellers", path: "/dashboard/best-sellers" },
+    { name: "Shop Top Picks", path: "/dashboard/shop-top-picks" },
     { name: "Special Offers", path: "/dashboard/special-offers" },
     { name: "Festive Specials", path: "/dashboard/festive-specials" },
     { name: "Footer Collections", path: "/dashboard/footer-collections" },

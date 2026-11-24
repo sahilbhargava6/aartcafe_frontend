@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { Search, Heart, Sparkles, Check } from "lucide-react";
+import { productsInCategory, categoryOptions } from "@/lib/categories";
 
 type WeddingFlag = "is_wedding_featured" | "is_wedding_selected";
 
@@ -88,7 +89,8 @@ export default function WeddingCelebrationDashboard() {
 
     // Category filter
     if (filterCategory !== "all") {
-      result = result.filter((p) => String(p.category_id) === filterCategory || p.category?.name === filterCategory);
+      // Every category ticked on a product counts (and those below it), like in the shop
+      result = productsInCategory(result, categories, filterCategory);
     }
 
     // Status filter
@@ -106,7 +108,7 @@ export default function WeddingCelebrationDashboard() {
     result.sort((a, b) => weddingRank(a) - weddingRank(b) || b.id - a.id);
 
     return result;
-  }, [products, searchQuery, filterCategory, filterStatus]);
+  }, [products, categories, searchQuery, filterCategory, filterStatus]);
 
   const updateProduct = (prod: any, changes: Record<string, unknown>) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
@@ -240,10 +242,8 @@ export default function WeddingCelebrationDashboard() {
           }}
         >
           <option value="all">All Categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={String(c.id)}>
-              {c.name}
-            </option>
+          {categoryOptions(categories).map((c) => (
+            <option key={c.id} value={String(c.id)}>{c.label}</option>
           ))}
         </select>
 

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { Sparkles, Search } from "lucide-react";
+import { productsInCategory, categoryOptions } from "@/lib/categories";
 
 export default function HeroFeaturedDashboard() {
   const [products, setProducts] = useState<any[]>([]);
@@ -49,7 +50,8 @@ export default function HeroFeaturedDashboard() {
 
     // Category filter
     if (filterCategory !== "all") {
-      result = result.filter(p => String(p.category_id) === filterCategory || p.category?.name === filterCategory);
+      // Every category ticked on a product counts (and those below it), like in the shop
+      result = productsInCategory(result, categories, filterCategory);
     }
 
     // Status filter
@@ -67,7 +69,7 @@ export default function HeroFeaturedDashboard() {
     });
 
     return result;
-  }, [products, searchQuery, filterCategory, filterStatus]);
+  }, [products, categories, searchQuery, filterCategory, filterStatus]);
 
   const toggleHeroFeatured = (prod: any) => {
     const updatedStatus = !prod.is_hero_featured;
@@ -133,8 +135,8 @@ export default function HeroFeaturedDashboard() {
           style={{ height: "42px", borderRadius: "10px", border: "1px solid #8FB9A8", padding: "0 14px", fontSize: "15px", outline: "none", backgroundColor: "#fff", color: "#3F3B38" }}
         >
           <option value="all">All Categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={String(c.id)}>{c.name}</option>
+          {categoryOptions(categories).map((c) => (
+            <option key={c.id} value={String(c.id)}>{c.label}</option>
           ))}
         </select>
 
