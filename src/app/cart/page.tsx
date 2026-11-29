@@ -5,10 +5,13 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Link from "next/link";
 import { useCart, CartItem, formatCartTotal } from "@/context/CartContext";
-import { salePrice, originalPrice, formatRupees } from "@/lib/price";
+import { salePrice, originalPrice, formatRupees, percentOff } from "@/lib/price";
 import { Trash2, Plus, Minus, Check, Image as ImageIcon, MessageCircle, Copy, CheckCircle2 } from "lucide-react";
 import { openWhatsApp, getWhatsAppUrls } from "@/lib/whatsapp";
 import { metaTrack } from "@/lib/metaPixel";
+
+// A product as the checkout's offers use it
+type OfferProduct = { id: number; title: string; slug?: string; image?: string; base_price?: string | number; discount_price?: string | number | null; is_active?: boolean; is_special_offer?: boolean };
 
 export default function CartPage() {
   const { cart, cartTotal, addToBag, removeFromBag, updateQuantity, clearCart } = useCart();
@@ -35,6 +38,8 @@ export default function CartPage() {
   const [customRequest, setCustomRequest] = useState("");
   const [productsMap, setProductsMap] = useState<Record<number, any>>({});
   const [relatedItems, setRelatedItems] = useState<any[]>([]);
+  // Products on offer, best first: those ticked in Dashboard → Special Offers, then the biggest discounts
+  const [offerPool, setOfferPool] = useState<OfferProduct[]>([]);
 
   // Load related items
   useEffect(() => {
@@ -43,6 +48,12 @@ export default function CartPage() {
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
           setRelatedItems(data.slice(0, 4));
+          const live = (data as OfferProduct[]).filter((p) => p.is_active !== false);
+          const share = (p: OfferProduct) => 1 - salePrice(p) / (Number(p.base_price) || 1);
+          const byDiscount = (a: OfferProduct, b: OfferProduct) => share(b) - share(a);
+          const ticked = live.filter((p) => p.is_special_offer && originalPrice(p) !== null).sort(byDiscount);
+          const discounted = live.filter((p) => !p.is_special_offer && originalPrice(p) !== null).sort(byDiscount);
+          setOfferPool([...ticked, ...discounted]);
         } else {
           setRelatedItems([
             { id: "rel-1", title: "Wedding Frame", base_price: 2000, price: 2000, image: "" },
@@ -83,6 +94,28 @@ export default function CartPage() {
         .catch((err) => console.error(`Error fetching gallery for product ${id}:`, err));
     });
   }, [cart, productsMap]);
+
+  const productOf = (item: CartItem) => {
+    const match = String(item.id).match(/^\d+/);
+    const prodId = item.productId || (match ? Number(match[0]) : null);
+    return prodId ? productsMap[prodId] : null;
+  };
+  const unitSaving = (item: CartItem) => {
+    const prod = productOf(item);
+    if (!prod || item.priceOnRequest) return 0;
+    const base = Number(prod.base_price);
+    const sale = Number(prod.discount_price);
+    return sale > 0 && sale < base ? Math.round(base - sale) : 0;
+  };
+  const totalSaving = cart.reduce((sum, item) => sum + unitSaving(item) * item.quantity, 0);
+
+  // "Special offers for you": four offers that aren't in the bag yet
+  const offerItems = useMemo(() => {
+    const inBag = new Set(cart.map((item) => item.productId || Number(String(item.id).match(/^\d+/)?.[0])));
+    return offerPool.filter((p) => !inBag.has(p.id)).slice(0, 4);
+  }, [offerPool, cart]);
+  const showOffers = offerItems.length > 0;
+  const bottomItems = showOffers ? offerItems : relatedItems;
 
   // Aggregate all gallery photos from products currently in the cart
   const availableGalleryPhotos = useMemo(() => {
@@ -662,9 +695,17 @@ export default function CartPage() {
                             </button>
                           </div>
 
-                          <span className="font-serif cart-item-price" style={{ fontSize: "28px", color: "#3F3B38" }}>
-                            {item.priceOnRequest ? "Price on request" : `₹${item.price * item.quantity}`}
-                          </span>
+                          <div className="cart-item-pricing">
+                            <span className="font-serif cart-item-price" style={{ fontSize: "28px", color: "#3F3B38" }}>
+                              {item.priceOnRequest ? "Price on request" : `₹${item.price * item.quantity}`}
+                            </span>
+                            {unitSaving(item) > 0 && (
+                              <span className="font-sans cart-item-was">
+                                <s>₹{(item.price + unitSaving(item)) * item.quantity}</s>
+                                <span className="cart-item-off">{percentOff(item.price, item.price + unitSaving(item))}% OFF</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -684,6 +725,13 @@ export default function CartPage() {
                   {formatCartTotal(cart, cartTotal)}
                 </span>
               </div>
+
+              {/* What the offers save on this order */}
+              {totalSaving > 0 && (
+                <div className="font-sans cart-savings" role="status">
+                  🎉 You&apos;re saving <b>{formatRupees(totalSaving)}</b> on this order
+                </div>
+              )}
 
               {/* Action Button */}
               <div className="cart-send">
@@ -1006,12 +1054,28 @@ export default function CartPage() {
               "You may also like:" SECTION
               ═══════════════════════════════════════════════════════ */}
           <div className="related-section" style={{ borderTop: "1px solid #EBE5DB", paddingTop: "60px" }}>
-            <h2 className="font-serif related-title" style={{ fontSize: "28px", color: "#3F3B38", marginBottom: "40px", margin: "0 0 40px 0" }}>
-              You may also like:
-            </h2>
+            {showOffers ? (
+              <div className="offers-heading">
+                <div>
+                  <h2 className="font-serif related-title" style={{ fontSize: "28px", color: "#3F3B38", margin: 0 }}>
+                    Special offers for you 🎉
+                  </h2>
+                  <p className="font-sans" style={{ margin: "6px 0 0", color: "#6E6E6E", fontSize: "16px" }}>
+                    Add one before you send your order.
+                  </p>
+                </div>
+                <Link href="/special-offers" className="font-sans offers-all-link">
+                  See all offers →
+                </Link>
+              </div>
+            ) : (
+              <h2 className="font-serif related-title" style={{ fontSize: "28px", color: "#3F3B38", marginBottom: "40px", margin: "0 0 40px 0" }}>
+                You may also like:
+              </h2>
+            )}
 
             <div className="related-grid">
-              {relatedItems.map((prod: any) => (
+              {bottomItems.map((prod: any) => (
                 <div key={prod.id} style={{ display: "flex", flexDirection: "column", alignItems: "center", minWidth: 0 }}>
                   <div
                     className="related-image"
@@ -1028,12 +1092,16 @@ export default function CartPage() {
                       color: "#BCAEA2",
                       fontSize: "14px",
                       overflow: "hidden",
+                      position: "relative",
                     }}
                   >
                     {prod.image ? (
                       <img src={prod.image} alt={prod.title} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
                     ) : (
                       "Product Image"
+                    )}
+                    {originalPrice(prod) !== null && (
+                      <span className="font-sans offer-badge">{percentOff(salePrice(prod), originalPrice(prod) as number)}% OFF</span>
                     )}
                   </div>
                   <div className="related-body" style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%" }}>
@@ -1079,6 +1147,63 @@ export default function CartPage() {
       <Footer />
 
       <style jsx>{`
+        /* Item price with the price before the offer and the % off beneath it */
+        .cart-item-pricing {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 2px;
+        }
+        .cart-item-was {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          font-size: 14px;
+          color: #a89f91;
+        }
+        .cart-item-off {
+          color: #2f7a52;
+          font-weight: 700;
+          font-size: 13px;
+        }
+        .cart-savings {
+          background: #eaf5ee;
+          color: #2f6b4a;
+          border-radius: 12px;
+          padding: 12px 16px;
+          font-size: 16px;
+          margin-top: -24px;
+        }
+        .cart-savings b {
+          color: #1f5a3a;
+        }
+        .offers-heading {
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          flex-wrap: wrap;
+          gap: 12px;
+          margin-bottom: 32px;
+        }
+        .offers-heading :global(.offers-all-link) {
+          color: #d98a9c;
+          font-size: 16px;
+          font-weight: 600;
+          text-decoration: underline;
+          white-space: nowrap;
+        }
+        .offer-badge {
+          position: absolute;
+          top: 12px;
+          left: 12px;
+          background: #d98a9c;
+          color: #fff;
+          font-size: 13px;
+          font-weight: 700;
+          padding: 4px 10px;
+          border-radius: 999px;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+        }
         .cart-container {
           max-width: 1920px;
           margin: 0 auto;

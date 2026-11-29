@@ -9,6 +9,7 @@ import Footer from "@/components/Footer";
 import { useCart } from "@/context/CartContext";
 import { salePrice, originalPrice, formatRupees } from "@/lib/price";
 import { metaTrack, metaProduct } from "@/lib/metaPixel";
+import { textDeclined, textWanted, YOUR_TEXT } from "@/lib/productOptions";
 import { Heart, ChevronDown, Truck, ArrowLeft } from "lucide-react";
 
 // An attribute value as the API sends it; `links` are the options of other attributes it is
@@ -147,6 +148,9 @@ export default function ProductDetailsPage() {
   const [productData, setProductData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [selectedAttributes, setSelectedAttributes] = useState<Selections>({});
+  // The customer's text for an "Add custom text: Yes" style choice (kept per product)
+  const [customTextFor, setCustomTextFor] = useState<{ slug: string; text: string }>({ slug: "", text: "" });
+  const customText = customTextFor.slug === slug ? customTextFor.text : "";
   const [reviewsList, setReviewsList] = useState<any[]>([]);
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
@@ -306,6 +310,16 @@ export default function ProductDetailsPage() {
     return Math.max(0, total);
   };
 
+  // "Add custom text: No" hides the product's text fields; "Yes" shows a box for the customer's
+  // text (when the product has no text field of its own)
+  const attributeList: Attribute[] = productData?.attributes || [];
+  const noText = textDeclined(attributeList, selectedAttributes);
+  const textChoice = textWanted(attributeList, selectedAttributes);
+  const hasOwnTextField = attributeList.some((a) => a.type === "text");
+  const askForText = !!textChoice && !hasOwnTextField;
+  // The attributes that go with the order: not the text fields when the customer chose no text
+  const orderedAttributes = attributeList.filter((a) => !(noText && a.type === "text"));
+
   const calculateOriginalTotalPrice = () => {
     if (!productData) return 0;
     let baseVal = parseFloat(productData.base_price || "0");
@@ -318,8 +332,8 @@ export default function ProductDetailsPage() {
   const handleAddToBag = () => {
     if (!productData) return;
     const finalPrice = calculateTotalPrice();
-    const attrSummary = Object.entries(selectedAttributes)
-      .map(([k, v]) => `${v.value}`)
+    const attrSummary = orderedAttributes
+      .map((a) => selectedAttributes[a.name]?.value || "")
       .filter(Boolean)
       .join(", ");
 
@@ -333,12 +347,15 @@ export default function ProductDetailsPage() {
     });
 
     const selectedOptionsList: { name: string; value: string }[] = [];
-    (productData.attributes || []).forEach((attr: any) => {
+    orderedAttributes.forEach((attr) => {
       const val = selectedAttributes[attr.name]?.value;
       if (val) {
         selectedOptionsList.push({ name: attr.name, value: val });
       }
     });
+    if (askForText && customText.trim()) {
+      selectedOptionsList.push({ name: YOUR_TEXT, value: customText.trim() });
+    }
 
     const photos = galleryOf(productData);
 
@@ -592,6 +609,8 @@ export default function ProductDetailsPage() {
                     );
 
                     if (!isTextInput && shownValues.length === 0) return null;
+                    // The customer chose no text: no box for it
+                    if (isTextInput && noText) return null;
 
                     // Small photo for options linked to one of the gallery photos
                     const swatch = (opt: Option) =>
@@ -734,6 +753,28 @@ export default function ProductDetailsPage() {
                               );
                             })}
                           </div>
+                        )}
+
+                        {askForText && textChoice === attr && (
+                          <input
+                            type="text"
+                            aria-label={YOUR_TEXT}
+                            placeholder="Type the name, date or words to add"
+                            value={customText}
+                            onChange={(e) => setCustomTextFor({ slug, text: e.target.value })}
+                            className="attr-input your-text-input"
+                            style={{
+                              width: "100%",
+                              marginTop: "4px",
+                              padding: "10px 14px",
+                              borderRadius: "8px",
+                              border: "1px solid #D9A85C",
+                              fontSize: "14px",
+                              color: "#3F3B38",
+                              outline: "none",
+                              backgroundColor: "#FFFDF9",
+                            }}
+                          />
                         )}
                       </div>
                     );

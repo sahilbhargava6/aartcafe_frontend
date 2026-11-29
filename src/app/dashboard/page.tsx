@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import DateRangePicker, { type Period, periodQuery, PeriodShown } from "@/components/DateRangePicker";
 
 type Point = { label: string; visitors: number; sessions: number; page_views: number; bounce_rate: number; avg_session_secs: number };
-type Summary = Omit<Point, "label"> & { orders: number; revenue: number; conversion_rate: number };
+type Summary = Omit<Point, "label"> & { orders: number; revenue: number; conversion_rate: number; add_to_bag?: number };
 type Report = {
+  range?: { from: string; to: string };
   cards: { visitors_today: number; visitors_week: number };
   summary: Summary;
   series: Point[];
@@ -19,13 +21,6 @@ const METRICS: { name: string; key: Exclude<keyof Point, "label">; format: (v: n
   { name: "Bounce Rate", key: "bounce_rate", format: (v) => `${v}%` },
   { name: "Session Duration", key: "avg_session_secs", format: (v) => formatDuration(v) },
 ];
-const DATE_RANGES = [
-  { name: "Today", value: "today" },
-  { name: "Week", value: "week" },
-  { name: "Month", value: "month" },
-  { name: "Year", value: "year" },
-  { name: "Custom Date", value: "custom" },
-];
 
 const OUTDATED_BACKEND =
   "Analytics isn't available on the server yet. Deploy the latest backend (and run its migrations), then reload this page.";
@@ -36,6 +31,7 @@ function parseReport(json: unknown): Report | null {
   const r = json as Partial<Report> | null;
   if (!r || typeof r !== "object" || !r.cards || !r.summary || !Array.isArray(r.series)) return null;
   return {
+    range: r.range,
     cards: r.cards,
     summary: r.summary,
     series: r.series,
@@ -90,22 +86,15 @@ function BarList({ rows, color }: { rows: { label: string; value: number }[]; co
 
 export default function WebsiteAnalytics() {
   const [activeMetric, setActiveMetric] = useState(METRICS[0]);
-  const [activeRange, setActiveRange] = useState("week");
-  const [customFrom, setCustomFrom] = useState("");
-  const [customTo, setCustomTo] = useState("");
+  const [period, setPeriod] = useState<Period>({ key: "week", range: "week" });
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const loadReport = (range: string, from?: string, to?: string) => {
+  const loadReport = (p: Period) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
-    const params = new URLSearchParams({ range });
-    if (range === "custom" && from && to) {
-      params.set("from", from);
-      params.set("to", to);
-    }
 
-    fetch(`https://aartcafe-backend-production-rjudvs.laravel.cloud/api/analytics/website?${params}`, {
+    fetch(`https://aartcafe-backend-production-rjudvs.laravel.cloud/api/analytics/website?${periodQuery(p)}`, {
       headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     })
       .then(async (res) => {
@@ -121,8 +110,8 @@ export default function WebsiteAnalytics() {
   };
 
   useEffect(() => {
-    if (activeRange !== "custom") loadReport(activeRange);
-  }, [activeRange]);
+    loadReport(period);
+  }, [period]);
 
   const series = report?.series || [];
   const values = series.map((p) => Number(p[activeMetric.key]) || 0);
@@ -147,6 +136,18 @@ export default function WebsiteAnalytics() {
       <h1 className="font-serif" style={{ fontSize: "28px", color: "#3F3B38", margin: 0, fontWeight: 400, letterSpacing: "1px" }}>
         WEBSITE ANALYTICS
       </h1>
+
+      {/* The period for everything below (the two "Visitors" cards always show today and the last 7 days) */}
+      <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginTop: "-14px" }}>
+        <DateRangePicker
+          value={period}
+          onChange={(p) => {
+            setLoading(true);
+            setPeriod(p);
+          }}
+        />
+        {!error && <PeriodShown from={report?.range?.from} to={report?.range?.to} />}
+      </div>
 
       {error && <div style={{ color: "#E05A47", fontSize: "16px", fontWeight: 500 }}>{error}</div>}
 
@@ -229,53 +230,7 @@ export default function WebsiteAnalytics() {
               </div>
             </div>
 
-            <div style={{ display: "flex", gap: "16px" }}>
-              {DATE_RANGES.map((r) => {
-                const isActive = activeRange === r.value;
-                return (
-                  <button
-                    key={r.value}
-                    onClick={() => {
-                      if (r.value === activeRange) return;
-                      setActiveRange(r.value);
-                      if (r.value !== "custom") setLoading(true);
-                    }}
-                    className="font-sans"
-                    style={{
-                      background: "none",
-                      border: "none",
-                      borderBottom: isActive ? "2px solid #8FB9A8" : "none",
-                      color: isActive ? "#8FB9A8" : "#BCAEA2",
-                      padding: "4px 0",
-                      fontSize: "14px",
-                      fontWeight: 500,
-                      cursor: "pointer",
-                    }}
-                  >
-                    {r.name}
-                  </button>
-                );
-              })}
-            </div>
           </div>
-
-          {activeRange === "custom" && (
-            <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap", fontSize: "14px", color: "#6E6E6E" }}>
-              <input type="date" aria-label="From date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} style={{ height: "34px", borderRadius: "8px", border: "1px solid #8FB9A8", padding: "0 10px" }} />
-              to
-              <input type="date" aria-label="To date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} style={{ height: "34px", borderRadius: "8px", border: "1px solid #8FB9A8", padding: "0 10px" }} />
-              <button
-                onClick={() => {
-                  setLoading(true);
-                  loadReport("custom", customFrom, customTo);
-                }}
-                disabled={!customFrom || !customTo || customFrom > customTo}
-                style={{ height: "34px", padding: "0 16px", borderRadius: "8px", border: "none", backgroundColor: "#8FB9A8", color: "#fff", fontWeight: 500, cursor: "pointer", opacity: !customFrom || !customTo || customFrom > customTo ? 0.5 : 1 }}
-              >
-                Apply
-              </button>
-            </div>
-          )}
 
           {/* Range total for the selected metric */}
           {summary && (
@@ -400,6 +355,9 @@ export default function WebsiteAnalytics() {
           {summary ? (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px", fontSize: "15px", color: "#6E6E6E" }}>
               <div>Orders <div className="font-serif" style={{ fontSize: "28px", color: "#3F3B38" }}>{summary.orders}</div></div>
+              {typeof summary.add_to_bag === "number" && (
+                <div>Added to bag <div className="font-serif" style={{ fontSize: "28px", color: "#3F3B38" }}>{summary.add_to_bag}</div></div>
+              )}
               <div>Revenue <div className="font-serif" style={{ fontSize: "28px", color: "#3F3B38" }}>{formatRupees(summary.revenue)}</div></div>
               <div>Conversion (orders per visit): <b style={{ color: "#3F3B38" }}>{summary.conversion_rate}%</b></div>
             </div>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useCart } from "@/context/CartContext";
 import { X, Check, Upload, Sparkles, AlertCircle } from "lucide-react";
+import { textDeclined, textWanted, YOUR_TEXT } from "@/lib/productOptions";
 
 type Option = {
   id?: number;
@@ -201,6 +202,10 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
     }
   };
 
+  // "Add custom text: No" hides the text box; "Yes" turns it into the box for the customer's text
+  const noText = textDeclined(attributes, selectedAttributes);
+  const textChoice = textWanted(attributes, selectedAttributes);
+
   const handleConfirmAdd = () => {
     // Generate attribute summary e.g. "Size: 10", Border: Pinewood"
     const attrSummary = Object.entries(selectedAttributes)
@@ -224,8 +229,8 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
       }
     });
 
-    if (customNote.trim()) {
-      selectedOptionsList.push({ name: "Custom Request", value: customNote.trim() });
+    if (customNote.trim() && !noText) {
+      selectedOptionsList.push({ name: textChoice ? YOUR_TEXT : "Custom Request", value: customNote.trim() });
     }
 
     const finalPhoto = uploadedImage || selectedImage || product.image || "";
@@ -385,7 +390,6 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
                       <div className="quick-attr-options-chips">
                         {validOptions.map((opt) => {
                           const isPicked = splitChoice(selectedVal).includes(opt.value);
-                          const mod = Number(opt.price_modifier) || 0;
 
                           return (
                             <button
@@ -395,7 +399,6 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
                               className={`quick-option-chip font-sans${isPicked ? " is-picked" : ""}`}
                             >
                               <span>{opt.value}</span>
-                              {mod > 0 && <span className="quick-chip-mod">+{mod}</span>}
                             </button>
                           );
                         })}
@@ -407,20 +410,23 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
             </div>
           )}
 
-          {/* 3. Optional Custom Request Note */}
-          <div className="quick-section" style={{ borderBottom: "none", marginBottom: 0 }}>
-            <label htmlFor="quick-custom-note" className="quick-section-title font-sans">
-              3. Special Request / Name / Date (Optional)
-            </label>
-            <input
-              id="quick-custom-note"
-              type="text"
-              value={customNote}
-              onChange={(e) => setCustomNote(e.target.value)}
-              placeholder="e.g. Add name 'Rahul & Pooja', anniversary date, or color notes"
-              className="quick-note-input font-sans"
-            />
-          </div>
+          {/* 3. Optional Custom Request Note (hidden when the customer chose no text; the box for
+                their text when they chose to add text) */}
+          {!noText && (
+            <div className="quick-section" style={{ borderBottom: "none", marginBottom: 0 }}>
+              <label htmlFor="quick-custom-note" className="quick-section-title font-sans">
+                {textChoice ? "3. Your text" : "3. Special Request / Name / Date (Optional)"}
+              </label>
+              <input
+                id="quick-custom-note"
+                type="text"
+                value={customNote}
+                onChange={(e) => setCustomNote(e.target.value)}
+                placeholder={textChoice ? "Type the name, date or words to add" : "e.g. Add name 'Rahul & Pooja', anniversary date, or color notes"}
+                className="quick-note-input font-sans"
+              />
+            </div>
+          )}
         </div>
 
         {/* Footer Action Bar */}
@@ -442,7 +448,8 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
           inset: 0;
           background: rgba(0, 0, 0, 0.55);
           backdrop-filter: blur(4px);
-          z-index: 9999;
+          /* above the WhatsApp button (9999), which otherwise covers the price on phones */
+          z-index: 10000;
           display: flex;
           align-items: center;
           justify-content: center;
@@ -746,11 +753,6 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
           color: #ffffff;
           font-weight: 500;
           box-shadow: 0 2px 6px rgba(217, 168, 92, 0.35);
-        }
-
-        .quick-chip-mod {
-          font-size: 11px;
-          opacity: 0.85;
         }
 
         .quick-note-input {
