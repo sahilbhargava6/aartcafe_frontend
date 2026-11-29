@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { useCart } from "@/context/CartContext";
 import { X, Check, Upload, Sparkles, AlertCircle } from "lucide-react";
 import { textDeclined, textWanted, YOUR_TEXT } from "@/lib/productOptions";
+import { uploadReferencePhoto } from "@/lib/referencePhoto";
 
 type Option = {
   id?: number;
@@ -127,7 +128,13 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
   const { addToBag, openCart } = useCart();
   const [selectedAttributes, setSelectedAttributes] = useState<Selections>({});
   const [selectedImage, setSelectedImage] = useState<string>("");
+  // The customer's own photo: uploaded to the shop (its link goes with the order), shown from the
+  // phone straight away while it uploads, and chosen instead of the product photos while useOwnPhoto
   const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+  const [ownPreview, setOwnPreview] = useState<string | null>(null);
+  const [useOwnPhoto, setUseOwnPhoto] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   const [customNote, setCustomNote] = useState<string>("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -145,6 +152,10 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
       setSelectedAttributes(initial);
       setSelectedImage(gallery[0] || product.image || "");
       setUploadedImage(null);
+      setOwnPreview(null);
+      setUseOwnPhoto(false);
+      setUploading(false);
+      setUploadError("");
       setCustomNote("");
     }
   }, [isOpen, product, attributes, gallery]);
@@ -185,22 +196,36 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
     const chosenOpt = findOption(attr, value);
     if (chosenOpt?.image && gallery.includes(chosenOpt.image)) {
       setSelectedImage(chosenOpt.image);
-      setUploadedImage(null);
+      setUseOwnPhoto(false);
     }
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Uploads the customer's photo straight away, so the order carries a link the shop can open
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === "string") {
-          setUploadedImage(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setUploadError("Please choose a photo (JPG, PNG or similar).");
+      return;
+    }
+    setUploadError("");
+    setOwnPreview(URL.createObjectURL(file));
+    setUseOwnPhoto(true);
+    setUploading(true);
+    try {
+      setUploadedImage(await uploadReferencePhoto(file));
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Your photo could not be uploaded. Please try again.");
+      setOwnPreview(null);
+      setUseOwnPhoto(false);
+      setUploadedImage(null);
+    } finally {
+      setUploading(false);
     }
   };
+  const ownPhoto = ownPreview || uploadedImage;
+  const showingOwn = useOwnPhoto && !!ownPhoto;
 
   // "Add custom text: No" hides the text box; "Yes" turns it into the box for the customer's text
   const noText = textDeclined(attributes, selectedAttributes);
@@ -233,7 +258,8 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
       selectedOptionsList.push({ name: textChoice ? YOUR_TEXT : "Custom Request", value: customNote.trim() });
     }
 
-    const finalPhoto = uploadedImage || selectedImage || product.image || "";
+    if (uploading) return;
+    const finalPhoto = (useOwnPhoto && uploadedImage) || selectedImage || product.image || "";
 
     addToBag({
       id: `${product.id}-${Date.now()}`,
@@ -282,12 +308,12 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
           <div className="quick-product-summary">
             <div className="quick-preview-image-wrapper">
               <img
-                src={uploadedImage || selectedImage || product.image}
+                src={(showingOwn && ownPhoto) || selectedImage || product.image}
                 alt={product.title}
                 className="quick-preview-image"
               />
-              {uploadedImage && (
-                <span className="quick-custom-badge font-sans">Custom Upload</span>
+              {showingOwn && (
+                <span className="quick-custom-badge font-sans">Your photo</span>
               )}
             </div>
 
@@ -321,14 +347,14 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
 
             <div className="quick-gallery-row">
               {gallery.map((imgUrl, i) => {
-                const isSelected = !uploadedImage && selectedImage === imgUrl;
+                const isSelected = !showingOwn && selectedImage === imgUrl;
                 return (
                   <button
                     key={i}
                     type="button"
                     onClick={() => {
                       setSelectedImage(imgUrl);
-                      setUploadedImage(null);
+                      setUseOwnPhoto(false);
                     }}
                     className={`quick-gallery-thumb-btn${isSelected ? " is-selected" : ""}`}
                     aria-label={`Select photo ${i + 1}`}
@@ -343,26 +369,55 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
                 );
               })}
 
+              {/* The customer's own photo, once chosen: tap to use it again */}
+              {ownPhoto && (
+                <button
+                  type="button"
+                  onClick={() => setUseOwnPhoto(true)}
+                  className={`quick-gallery-thumb-btn quick-own-photo${showingOwn ? " is-selected" : ""}`}
+                  aria-label="Use your photo"
+                >
+                  <img src={ownPhoto} alt="Your photo" className="quick-gallery-thumb-img" />
+                  {uploading ? (
+                    <div className="quick-thumb-uploading font-sans">Uploading…</div>
+                  ) : (
+                    showingOwn && (
+                      <div className="quick-thumb-check">
+                        <Check size={12} color="#fff" strokeWidth={3} />
+                      </div>
+                    )
+                  )}
+                </button>
+              )}
+
               {/* Upload Own Reference Photo Button */}
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className={`quick-upload-btn${uploadedImage ? " is-uploaded" : ""}`}
-                title="Upload custom reference image"
+                disabled={uploading}
+                className={`quick-upload-btn${ownPhoto ? " is-uploaded" : ""}`}
+                title="Upload your own reference photo"
               >
-                <Upload size={16} color={uploadedImage ? "#D9A85C" : "#6E6E6E"} />
-                <span className="font-sans" style={{ fontSize: "11px", fontWeight: 500, color: uploadedImage ? "#8C5E1B" : "#6E6E6E" }}>
-                  {uploadedImage ? "Change" : "Upload"}
+                <Upload size={16} color={ownPhoto ? "#D9A85C" : "#6E6E6E"} />
+                <span className="font-sans" style={{ fontSize: "11px", fontWeight: 500, color: ownPhoto ? "#8C5E1B" : "#6E6E6E" }}>
+                  {ownPhoto ? "Change" : "Upload"}
                 </span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleFileUpload}
-                  style={{ display: "none" }}
-                />
               </button>
             </div>
+            {/* Kept outside the button: a file box inside a button can open twice or not at all on phones */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileUpload}
+              aria-label="Upload your own reference photo"
+              style={{ display: "none" }}
+            />
+            {uploadError && (
+              <p className="font-sans quick-upload-error" role="alert">
+                <AlertCircle size={13} /> {uploadError}
+              </p>
+            )}
           </div>
 
           {/* 2. Attributes (Size, Frame Type, etc.) */}
@@ -434,9 +489,10 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
           <button
             type="button"
             onClick={handleConfirmAdd}
+            disabled={uploading}
             className="quick-confirm-btn font-sans"
           >
-            <span>Confirm & Add to Bag</span>
+            <span>{uploading ? "Uploading your photo…" : "Confirm & Add to Bag"}</span>
             <span className="quick-confirm-price">₹{finalPrice.toLocaleString()}</span>
           </button>
         </div>
@@ -683,6 +739,32 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
           cursor: pointer;
           flex-shrink: 0;
           transition: all 0.2s ease;
+        }
+
+        .quick-thumb-uploading {
+          position: absolute;
+          inset: 0;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: rgba(63, 59, 56, 0.55);
+          color: #fff;
+          font-size: 9px;
+          font-weight: 600;
+        }
+
+        .quick-upload-error {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          margin: 0;
+          font-size: 12px;
+          color: #e05a47;
+        }
+
+        .quick-confirm-btn:disabled {
+          opacity: 0.7;
+          cursor: wait;
         }
 
         .quick-upload-btn:hover {

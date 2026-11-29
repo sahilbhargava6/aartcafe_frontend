@@ -6,7 +6,8 @@ import Footer from "@/components/Footer";
 import Link from "next/link";
 import { useCart, CartItem, formatCartTotal } from "@/context/CartContext";
 import { salePrice, originalPrice, formatRupees, percentOff } from "@/lib/price";
-import { Trash2, Plus, Minus, Check, Image as ImageIcon, MessageCircle, Copy, CheckCircle2 } from "lucide-react";
+import { Trash2, Plus, Minus, Check, Image as ImageIcon, MessageCircle, Copy, CheckCircle2, Upload } from "lucide-react";
+import { uploadReferencePhoto } from "@/lib/referencePhoto";
 import { openWhatsApp, getWhatsAppUrls } from "@/lib/whatsapp";
 import { metaTrack } from "@/lib/metaPixel";
 
@@ -35,6 +36,27 @@ export default function CartPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [selectedReferenceImage, setSelectedReferenceImage] = useState<string | null>(null);
+  // Photos the customer uploaded here as their reference (links to the uploaded files)
+  const [ownReferences, setOwnReferences] = useState<string[]>([]);
+  const [referenceUploading, setReferenceUploading] = useState(false);
+  const [referenceError, setReferenceError] = useState("");
+  const referenceInputRef = React.useRef<HTMLInputElement>(null);
+  const addOwnReference = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setReferenceError("");
+    setReferenceUploading(true);
+    try {
+      const url = await uploadReferencePhoto(file);
+      setOwnReferences((prev) => [url, ...prev.filter((u) => u !== url)]);
+      setSelectedReferenceImage(url);
+    } catch (err) {
+      setReferenceError(err instanceof Error ? err.message : "Your photo could not be uploaded. Please try again.");
+    } finally {
+      setReferenceUploading(false);
+    }
+  };
   const [customRequest, setCustomRequest] = useState("");
   const [productsMap, setProductsMap] = useState<Record<number, any>>({});
   const [relatedItems, setRelatedItems] = useState<any[]>([]);
@@ -130,7 +152,8 @@ export default function CartPage() {
       photos.push(clean);
     };
 
-    // First collect all images from detailed products
+    // The customer's own uploads first, then the photos of the products in the bag
+    ownReferences.forEach(addPhoto);
     cart.forEach((item) => {
       const match = String(item.id).match(/^\d+/);
       const prodId = item.productId || (match ? Number(match[0]) : null);
@@ -159,7 +182,7 @@ export default function CartPage() {
     });
 
     return photos;
-  }, [cart, productsMap]);
+  }, [cart, productsMap, ownReferences]);
 
   // If selected reference image is no longer in available gallery photos, auto-clear or keep
   useEffect(() => {
@@ -965,6 +988,27 @@ export default function CartPage() {
                   </div>
                 )}
 
+                <button
+                  type="button"
+                  onClick={() => referenceInputRef.current?.click()}
+                  disabled={referenceUploading}
+                  className="font-sans reference-upload-btn"
+                >
+                  <Upload size={15} />
+                  {referenceUploading ? "Uploading your photo…" : "Upload your own photo"}
+                </button>
+                <input
+                  ref={referenceInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={addOwnReference}
+                  aria-label="Upload your own reference photo"
+                  style={{ display: "none" }}
+                />
+                {referenceError && (
+                  <span role="alert" style={{ fontSize: "13px", color: "#E05A47" }}>{referenceError}</span>
+                )}
+
                 {selectedReferenceImage ? (
                   <span style={{ fontSize: "12px", color: "#8FB9A8", fontWeight: 500 }}>
                     ✓ Selected photo will be linked with your WhatsApp order as a reference.
@@ -1147,6 +1191,25 @@ export default function CartPage() {
       <Footer />
 
       <style jsx>{`
+        .reference-upload-btn {
+          align-self: flex-start;
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          min-height: 40px;
+          padding: 8px 16px;
+          border-radius: 999px;
+          border: 1.5px dashed #d9a85c;
+          background: #fffdf9;
+          color: #8c5e1b;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .reference-upload-btn:disabled {
+          opacity: 0.7;
+          cursor: wait;
+        }
         /* Item price with the price before the offer and the % off beneath it */
         .cart-item-pricing {
           display: flex;
