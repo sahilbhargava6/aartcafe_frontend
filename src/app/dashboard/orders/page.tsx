@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Printer, RefreshCw, Eye, X, Phone, Mail, Calendar, CheckCircle2, ArrowUpDown, Filter, Search, Copy, Users, ImagePlus } from "lucide-react";
 import { shrinkImage } from "@/lib/shrinkImage";
 
@@ -162,26 +162,46 @@ export default function OrdersPage() {
     }
   };
 
-  const saveNote = async (order: OrderRecord) => {
-    const text = noteDrafts[order.id] ?? order.admin_notes ?? "";
+  // Notes save by themselves a moment after typing stops (and when leaving the box), so a note
+  // can't be lost by forgetting "Save note" or by refreshing the page
+  const noteTimers = useRef<Record<number, ReturnType<typeof setTimeout>>>({});
+  const saveNote = async (orderId: number, text: string) => {
+    clearTimeout(noteTimers.current[orderId]);
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
-    setNoteState((prev) => ({ ...prev, [order.id]: "saving" }));
+    setNoteState((prev) => ({ ...prev, [orderId]: "saving" }));
     try {
-      const res = await fetch(`https://aartcafe-backend-production-rjudvs.laravel.cloud/api/orders/${order.id}`, {
+      const res = await fetch(`https://aartcafe-backend-production-rjudvs.laravel.cloud/api/orders/${orderId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json", Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ admin_notes: text.trim() || null }),
       });
       if (!res.ok) throw new Error();
-      // Keep the saved text on the order; the box then shows it with nothing left to save
-      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, admin_notes: text.trim() || null } : o)));
-      setNoteDrafts((prev) => { const next = { ...prev }; delete next[order.id]; return next; });
-      setNoteState((prev) => ({ ...prev, [order.id]: "saved" }));
-      setTimeout(() => setNoteState((prev) => (prev[order.id] === "saved" ? { ...prev, [order.id]: undefined } : prev)), 2500);
+      // Keep the saved text on the order. Anything typed while it was saving stays as a draft.
+      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, admin_notes: text.trim() || null } : o)));
+      setNoteDrafts((prev) => {
+        if (prev[orderId] !== undefined && prev[orderId].trim() !== text.trim()) return prev;
+        const next = { ...prev };
+        delete next[orderId];
+        return next;
+      });
+      setNoteState((prev) => ({ ...prev, [orderId]: "saved" }));
+      setTimeout(() => setNoteState((prev) => (prev[orderId] === "saved" ? { ...prev, [orderId]: undefined } : prev)), 2500);
     } catch {
-      setNoteState((prev) => ({ ...prev, [order.id]: "error" }));
+      setNoteState((prev) => ({ ...prev, [orderId]: "error" }));
     }
   };
+  const scheduleNoteSave = (orderId: number, text: string) => {
+    clearTimeout(noteTimers.current[orderId]);
+    noteTimers.current[orderId] = setTimeout(() => saveNote(orderId, text), 1500);
+  };
+  // Unsaved notes: the browser asks before the page is closed or refreshed
+  const unsavedNotes = orders.some((o) => noteDrafts[o.id] !== undefined && noteDrafts[o.id].trim() !== (o.admin_notes || "").trim());
+  useEffect(() => {
+    if (!unsavedNotes) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsavedNotes]);
 
   const updateStatus = async (id: number, status: string) => {
     const token = typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
@@ -651,6 +671,10 @@ export default function OrdersPage() {
                           const value = e.target.value;
                           setNoteDrafts((prev) => ({ ...prev, [order.id]: value }));
                           setNoteState((prev) => ({ ...prev, [order.id]: undefined }));
+                          scheduleNoteSave(order.id, value);
+                        }}
+                        onBlur={() => {
+                          if (changed) saveNote(order.id, draft);
                         }}
                         rows={draft.split("\n").length > 2 ? 4 : 2}
                         maxLength={5000}
@@ -661,15 +685,15 @@ export default function OrdersPage() {
                       <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "6px" }}>
                         <button
                           type="button"
-                          onClick={() => saveNote(order)}
+                          onClick={() => saveNote(order.id, draft)}
                           disabled={!changed || state === "saving"}
                           style={{ padding: "6px 16px", borderRadius: "16px", border: "none", backgroundColor: changed ? "#D98A9C" : "#EBE5DB", color: changed ? "#fff" : "#8B7E74", fontSize: "13px", fontWeight: 600, cursor: changed ? "pointer" : "default" }}
                         >
                           {state === "saving" ? "Saving…" : "Save note"}
                         </button>
                         {state === "saved" && <span className="font-sans" style={{ fontSize: "13px", color: "#4E8E76" }}>✓ Saved</span>}
-                        {state === "error" && <span className="font-sans" style={{ fontSize: "13px", color: "#E05A47" }}>Could not save. Please try again.</span>}
-                        {changed && state !== "saving" && <span className="font-sans" style={{ fontSize: "12px", color: "#C88E56" }}>Not saved yet</span>}
+                        {state === "error" && <span className="font-sans" style={{ fontSize: "13px", color: "#E05A47", fontWeight: 600 }}>⚠ Not saved — the server didn&apos;t answer. Press Save note to try again.</span>}
+                        {changed && !state && <span className="font-sans" style={{ fontSize: "12px", color: "#C88E56" }}>Saving automatically…</span>}
                       </div>
                     </div>
                   );
