@@ -88,7 +88,9 @@ const cascadeBelow = (attributes: Attribute[], index: number, selected: Selectio
 const initialSelections = (attributes: Attribute[]): Selections => {
   const selected: Selections = {};
   attributes.forEach((attr, index) => {
-    const first = attr.type === "text" ? attr.values?.[0] : firstFittingAbove(attributes, index, selected);
+    // A text box starts empty: its value in the dashboard (e.g. "Mention here") is only the hint shown in it
+    if (attr.type === "text") return;
+    const first = firstFittingAbove(attributes, index, selected);
     if (first) selected[attr.name] = choiceOf(attr, [first.value]);
   });
   return selected;
@@ -238,8 +240,9 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
       .filter(Boolean)
       .join(", ");
 
+    // (text boxes aren't choices; the customer's text goes in the box below)
     const optionIds: number[] = [];
-    attributes.forEach((attr) => {
+    attributes.filter((attr) => attr.type !== "text").forEach((attr) => {
       const chosen = selectedAttributes[attr.name]?.value?.split(", ") || [];
       (attr.values || []).forEach((v) => {
         if (chosen.includes(v.value) && v.id) optionIds.push(v.id);
@@ -247,7 +250,7 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
     });
 
     const selectedOptionsList: { name: string; value: string }[] = [];
-    attributes.forEach((attr) => {
+    attributes.filter((attr) => attr.type !== "text").forEach((attr) => {
       const val = selectedAttributes[attr.name]?.value;
       if (val) {
         selectedOptionsList.push({ name: attr.name, value: val });
@@ -429,6 +432,8 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
 
               <div className="quick-attributes-list">
                 {attributes.map((attr, attrIdx) => {
+                  // Text boxes aren't shown as choices here (their hint text isn't an option)
+                  if (attr.type === "text") return null;
                   const rawValues = (attr.values || []).filter(isRealOption);
                   const validOptions = rawValues.filter((v) => fitsAbove(attributes, attrIdx, v, selectedAttributes));
                   const selectedVal = selectedAttributes[attr.name]?.value || "";

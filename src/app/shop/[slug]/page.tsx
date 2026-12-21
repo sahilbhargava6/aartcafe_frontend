@@ -84,7 +84,9 @@ const cascadeBelow = (attributes: Attribute[], index: number, selected: Selectio
 const initialSelections = (attributes: Attribute[]): Selections => {
   const selected: Selections = {};
   attributes.forEach((attr, index) => {
-    const first = attr.type === "text" ? attr.values?.[0] : firstFittingAbove(attributes, index, selected);
+    // A text box starts empty: its value in the dashboard (e.g. "Mention here") is only the hint shown in it
+    if (attr.type === "text") return;
+    const first = firstFittingAbove(attributes, index, selected);
     if (first) selected[attr.name] = choiceOf(attr, [first.value]);
   });
   return selected;
@@ -317,8 +319,14 @@ export default function ProductDetailsPage() {
   const textChoice = textWanted(attributeList, selectedAttributes);
   const hasOwnTextField = attributeList.some((a) => a.type === "text");
   const askForText = !!textChoice && !hasOwnTextField;
-  // The attributes that go with the order: not the text fields when the customer chose no text
-  const orderedAttributes = attributeList.filter((a) => !(noText && a.type === "text"));
+  // A text box linked to a choice ("available only with", e.g. Required Text → Text required: Yes)
+  // shows only while that choice is picked
+  const textBoxShown = (attr: Attribute, index: number) =>
+    attr.type !== "text" ||
+    !(attr.values || []).some((v) => v.links?.length) ||
+    (attr.values || []).some((v) => fitsAbove(attributeList, index, v, selectedAttributes));
+  // The attributes that go with the order: not the text boxes the customer can't see
+  const orderedAttributes = attributeList.filter((a, i) => !(a.type === "text" && (noText || !textBoxShown(a, i))));
 
   const calculateOriginalTotalPrice = () => {
     if (!productData) return 0;
@@ -338,11 +346,12 @@ export default function ProductDetailsPage() {
       .join(", ");
 
     // IDs of the chosen option values, so the server can price the order itself
+    // (text boxes aren't choices: what was typed goes with the order as text, below)
     const optionIds: number[] = [];
-    (productData.attributes || []).forEach((attr: any) => {
+    orderedAttributes.filter((attr) => attr.type !== "text").forEach((attr) => {
       const chosen = selectedAttributes[attr.name]?.value?.split(", ") || [];
-      (attr.values || []).forEach((v: any) => {
-        if (chosen.includes(v.value)) optionIds.push(v.id);
+      (attr.values || []).forEach((v) => {
+        if (chosen.includes(v.value) && v.id) optionIds.push(v.id);
       });
     });
 
@@ -610,7 +619,7 @@ export default function ProductDetailsPage() {
 
                     if (!isTextInput && shownValues.length === 0) return null;
                     // The customer chose no text: no box for it
-                    if (isTextInput && noText) return null;
+                    if (isTextInput && (noText || !textBoxShown(attr, attrIndex))) return null;
 
                     // Small photo for options linked to one of the gallery photos
                     const swatch = (opt: Option) =>
@@ -627,7 +636,7 @@ export default function ProductDetailsPage() {
                         {isTextInput ? (
                           <input
                             type="text"
-                            placeholder={`Enter ${attr.name.toLowerCase()} details...`}
+                            placeholder={validValues[0]?.value || `Enter ${attr.name.toLowerCase()} details...`}
                             value={currentSelectedStr}
                             onChange={(e) => handleAttributeChange(attr.name, e.target.value, validValues)}
                             className="attr-input"
