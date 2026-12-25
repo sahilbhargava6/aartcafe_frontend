@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -10,6 +10,14 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [rememberMe, setRememberMe] = useState(false);
   const [message, setMessage] = useState("");
+
+  // Sent here because the dashboard login ran out
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (new URLSearchParams(window.location.search).get("expired")) setMessage("Your login has expired. Please sign in again.");
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +33,7 @@ export default function SignIn() {
           "Content-Type": "application/json",
           "Accept": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
       });
 
       const data = await res.json();
@@ -39,7 +47,13 @@ export default function SignIn() {
           window.location.href = "/dashboard";
         }, 1000);
       } else {
-        setMessage(data.message || data.errors?.email?.[0] || "Invalid email or password.");
+        setMessage(
+          res.status === 429
+            ? "Too many attempts. Please wait a minute and try again."
+            : data.errors?.email?.[0] === "The provided credentials do not match our records."
+            ? "That email and password don't match. Please check them and try again."
+            : data.errors?.email?.[0] || data.message || "Invalid email or password."
+        );
       }
     } catch (err) {
       console.error("Sign in error:", err);
@@ -71,7 +85,9 @@ export default function SignIn() {
             Sign In
           </h1>
           <p className="font-sans auth-intro" style={{ fontSize: "16px", color: "#6E6E6E", textAlign: "center", margin: "0 0 32px 0", lineHeight: "24px" }}>
-            Log in to track orders, save favorites, and manage your custom requests.
+            For the Aartcafe team, to manage orders and products. Shopping doesn&apos;t need an account: browse the{" "}
+            <Link href="/shop" style={{ color: "#D98A9C" }}>shop</Link> or{" "}
+            <Link href="/track-order" style={{ color: "#D98A9C" }}>track your order</Link>.
           </p>
 
           {message && (
@@ -83,7 +99,7 @@ export default function SignIn() {
                 marginBottom: "20px",
                 fontSize: "14px",
                 textAlign: "center",
-                backgroundColor: message.includes("Successfully") ? "rgba(143, 185, 168, 0.15)" : "rgba(224, 90, 71, 0.15)",
+                backgroundColor: message.includes("Successfully") ? "rgba(143, 185, 168, 0.15)" : message.includes("developer") ? "#FFF8EE" : "rgba(224, 90, 71, 0.15)",
                 color: message.includes("Successfully") ? "#4E8E76" : "#E05A47",
                 border: message.includes("Successfully") ? "1px solid #8FB9A8" : "1px solid #E05A47",
               }}
@@ -122,9 +138,14 @@ export default function SignIn() {
                 <label className="font-sans" style={{ fontSize: "14px", color: "#3F3B38", fontWeight: 500 }}>
                   Password
                 </label>
-                <a href="#" className="auth-forgot" style={{ fontSize: "13px", color: "#D98A9C", textDecoration: "none" }}>
+                <button
+                  type="button"
+                  onClick={() => setMessage("To reset the password, please contact your website developer.")}
+                  className="auth-forgot"
+                  style={{ fontSize: "13px", color: "#D98A9C", background: "none", border: "none", padding: 0, cursor: "pointer" }}
+                >
                   Forgot password?
-                </a>
+                </button>
               </div>
               <input
                 type="password"
@@ -189,9 +210,9 @@ export default function SignIn() {
           </form>
 
           <div className="auth-switch" style={{ marginTop: "32px", textAlign: "center", fontSize: "15px", color: "#6E6E6E" }}>
-            Don&apos;t have an account?{" "}
-            <Link href="/signup" style={{ color: "#D9A85C", fontWeight: 600, textDecoration: "underline" }}>
-              Create Account
+            Placed an order?{" "}
+            <Link href="/track-order" style={{ color: "#D9A85C", fontWeight: 600, textDecoration: "underline" }}>
+              Track it here
             </Link>
           </div>
         </div>

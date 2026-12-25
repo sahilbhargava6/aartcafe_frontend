@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useCart } from "@/context/CartContext";
 import { X, Check, Upload, Sparkles, AlertCircle } from "lucide-react";
-import { textDeclined, textWanted, YOUR_TEXT } from "@/lib/productOptions";
+import { textDeclined, textWanted, textBoxVisibility, YOUR_TEXT } from "@/lib/productOptions";
 import { uploadReferencePhoto } from "@/lib/referencePhoto";
 
 type Option = {
@@ -229,14 +229,21 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
   const ownPhoto = ownPreview || uploadedImage;
   const showingOwn = useOwnPhoto && !!ownPhoto;
 
-  // "Add custom text: No" hides the text box; "Yes" turns it into the box for the customer's text
-  const noText = textDeclined(attributes, selectedAttributes);
-  const textChoice = textWanted(attributes, selectedAttributes);
+  // The product's own text boxes follow their "available only with" links, as on the product page.
+  // The note box below: hidden after "Add text: No" on a product with no text box of its own,
+  // and the box for the customer's text after "Yes" on such a product; otherwise Special Request.
+  const textBoxShown = textBoxVisibility(attributes, selectedAttributes, (attr, value) => fitsSelection(attributes, attr, value as Option, selectedAttributes));
+  const hasOwnTextBox = attributes.some((a) => a.type === "text");
+  const textChoice = hasOwnTextBox ? undefined : textWanted(attributes, selectedAttributes);
+  const noText = !hasOwnTextBox && textDeclined(attributes, selectedAttributes);
+  const shownAttributes = attributes.filter((a) => textBoxShown(a));
+  const setBoxText = (attr: Attribute, value: string) =>
+    setSelectedAttributes((prev) => ({ ...prev, [attr.name]: { value, modifier: 0 } }));
 
   const handleConfirmAdd = () => {
     // Generate attribute summary e.g. "Size: 10", Border: Pinewood"
-    const attrSummary = Object.entries(selectedAttributes)
-      .map(([k, v]) => `${v.value}`)
+    const attrSummary = shownAttributes
+      .map((a) => selectedAttributes[a.name]?.value?.trim() || "")
       .filter(Boolean)
       .join(", ");
 
@@ -249,9 +256,10 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
       });
     });
 
+    // Choices, and what was typed in the text boxes the customer can see
     const selectedOptionsList: { name: string; value: string }[] = [];
-    attributes.filter((attr) => attr.type !== "text").forEach((attr) => {
-      const val = selectedAttributes[attr.name]?.value;
+    shownAttributes.forEach((attr) => {
+      const val = selectedAttributes[attr.name]?.value?.trim();
       if (val) {
         selectedOptionsList.push({ name: attr.name, value: val });
       }
@@ -432,8 +440,25 @@ export default function QuickCustomizeModal({ product, isOpen, onClose }: QuickC
 
               <div className="quick-attributes-list">
                 {attributes.map((attr, attrIdx) => {
-                  // Text boxes aren't shown as choices here (their hint text isn't an option)
-                  if (attr.type === "text") return null;
+                  // A text box: the customer types into it (its value in the dashboard is only the hint)
+                  if (attr.type === "text") {
+                    if (!textBoxShown(attr)) return null;
+                    return (
+                      <div key={attr.name} className="quick-attribute-group">
+                        <label htmlFor={`quick-box-${attrIdx}`} className="quick-attr-header font-sans">
+                          <span className="quick-attr-name">{attr.name}</span>
+                        </label>
+                        <input
+                          id={`quick-box-${attrIdx}`}
+                          type="text"
+                          value={selectedAttributes[attr.name]?.value || ""}
+                          onChange={(e) => setBoxText(attr, e.target.value)}
+                          placeholder={(attr.values || []).find(isRealOption)?.value || "Type here"}
+                          className="quick-note-input quick-text-box font-sans"
+                        />
+                      </div>
+                    );
+                  }
                   const rawValues = (attr.values || []).filter(isRealOption);
                   const validOptions = rawValues.filter((v) => fitsAbove(attributes, attrIdx, v, selectedAttributes));
                   const selectedVal = selectedAttributes[attr.name]?.value || "";

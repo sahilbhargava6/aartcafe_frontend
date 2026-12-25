@@ -155,7 +155,7 @@ export default function FestivalSpecials() {
             style={{ position: "relative", overflow: "hidden" }}
           >
             {activeBanner?.image_url ? (
-              <img key={activeBanner.id} src={activeBanner.image_url} alt={activeBanner.title || "Festive specials"} style={{ animation: "fadeIn 0.4s ease" }} />
+              <img key={`photo-${activeBanner.id}`} src={activeBanner.image_url} alt={activeBanner.title || "Festive specials"} style={{ animation: "fadeIn 0.4s ease" }} />
             ) : (
               <svg className="banner-svg-medallion" width="300" height="300" viewBox="0 0 200 200">
                 <circle cx="100" cy="100" r="85" fill="#EFD3C7" opacity="0.1" />
@@ -180,7 +180,7 @@ export default function FestivalSpecials() {
             )}
 
             {(!activeBanner?.image_url || activeBannerTitle || activeBannerSubtitle || activeBanner?.button_url || activeBanner?.link_url) && (
-            <div className="banner-content" key={activeBanner?.id || currentBannerIdx} style={{ animation: "fadeIn 0.4s ease" }}>
+            <div className="banner-content" key={`text-${activeBanner?.id || currentBannerIdx}`} style={{ animation: "fadeIn 0.4s ease" }}>
               {!activeBanner?.image_url && <span className="font-serif banner-sub">FESTIVE SPECIALS</span>}
               {activeBannerTitle && <h1 className="font-serif banner-title">{activeBannerTitle}</h1>}
               {activeBannerSubtitle && <p

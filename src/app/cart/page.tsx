@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Link from "next/link";
-import { useCart, CartItem, formatCartTotal } from "@/context/CartContext";
+import { useCart, CartItem, formatCartTotal, MAX_QUANTITY } from "@/context/CartContext";
 import { salePrice, originalPrice, formatRupees, percentOff } from "@/lib/price";
 import { Trash2, Plus, Minus, Check, Image as ImageIcon, MessageCircle, Copy, CheckCircle2, Upload } from "lucide-react";
 import { uploadReferencePhoto } from "@/lib/referencePhoto";
@@ -13,6 +13,21 @@ import { metaTrack } from "@/lib/metaPixel";
 
 // A product as the checkout's offers use it
 type OfferProduct = { id: number; title: string; slug?: string; image?: string; base_price?: string | number; discount_price?: string | number | null; is_active?: boolean; is_special_offer?: boolean };
+
+// A number the shop can call or WhatsApp: 10 digits for India (+91 / a leading 0, spaces and
+// dashes are fine), or 8–15 digits written with another country code. Same rule as the server.
+const validPhone = (raw: string) => {
+  let digits = raw.replace(/\D/g, "");
+  const foreign = raw.trim().startsWith("+") && !digits.startsWith("91");
+  if (foreign) return digits.length >= 8 && digits.length <= 15;
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return digits.length === 10;
+};
+const validEmail = (raw: string) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(raw.trim());
+const CUSTOM_REQUEST_MAX = 2000;
+// What the customer typed on this page, kept if they refresh or come back before sending
+const FORM_KEY = "aartcafe-checkout-form";
 
 export default function CartPage() {
   const { cart, cartTotal, addToBag, removeFromBag, updateQuantity, clearCart } = useCart();
@@ -59,6 +74,32 @@ export default function CartPage() {
   };
   const [customRequest, setCustomRequest] = useState("");
   const [productsMap, setProductsMap] = useState<Record<number, any>>({});
+  // A second tap on Send while the first is still going is ignored (state updates come a moment later)
+  const sendingRef = React.useRef(false);
+
+  // Bring back what was typed before a refresh, and keep it up to date
+  const [formRestored, setFormRestored] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(FORM_KEY) || "null");
+        if (saved) {
+          setName(saved.name || "");
+          setEmail(saved.email || "");
+          setPhone(saved.phone || "");
+          setCustomRequest(saved.customRequest || "");
+        }
+      } catch {}
+      setFormRestored(true);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!formRestored) return;
+    try {
+      sessionStorage.setItem(FORM_KEY, JSON.stringify({ name, email, phone, customRequest }));
+    } catch {}
+  }, [formRestored, name, email, phone, customRequest]);
   const [relatedItems, setRelatedItems] = useState<any[]>([]);
   // Products on offer, best first: those ticked in Dashboard → Special Offers, then the biggest discounts
   const [offerPool, setOfferPool] = useState<OfferProduct[]>([]);
@@ -207,7 +248,18 @@ export default function CartPage() {
       return;
     }
 
-    if (submitting) return;
+    if (!validPhone(phone)) {
+      alert("Please check your phone number: we need your 10-digit mobile number (e.g. 98100 12345) to confirm the order on WhatsApp.");
+      return;
+    }
+
+    if (email.trim() && !validEmail(email)) {
+      alert("Please check your email address (e.g. name@gmail.com), or leave it empty — it's optional.");
+      return;
+    }
+
+    if (submitting || sendingRef.current) return;
+    sendingRef.current = true;
     setSubmitting(true);
 
     // Reference photo chosen from the gallery of products in the cart
@@ -243,6 +295,7 @@ export default function CartPage() {
       if (!res.ok) {
         const firstError = data?.errors ? (Object.values(data.errors)[0] as string[])?.[0] : null;
         alert(firstError || data?.message || "We couldn't place your order. Please try again.");
+        sendingRef.current = false;
         setSubmitting(false);
         return;
       }
@@ -250,7 +303,8 @@ export default function CartPage() {
     } catch (err) {
       console.error("Failed to save order:", err);
       alert("We couldn't reach our server to place your order. Please check your connection and try again.");
-      setSubmitting(false);
+      sendingRef.current = false;
+        setSubmitting(false);
       return;
     }
 
@@ -457,8 +511,10 @@ export default function CartPage() {
       content_ids: (order.items || []).map((i: { product_id?: number }) => String(i.product_id)).filter((id: string) => id !== "undefined"),
       num_items: (order.items || []).reduce((n: number, i: { quantity?: number }) => n + (Number(i.quantity) || 1), 0),
     });
-    setSubmitting(false);
+    sendingRef.current = false;
+        setSubmitting(false);
     clearCart();
+    try { sessionStorage.removeItem(FORM_KEY); } catch {}
 
     // Trigger WhatsApp launch immediately
     openWhatsApp(whatsappNumber, message);
@@ -702,7 +758,10 @@ export default function CartPage() {
                             <button
                               className="qty-btn"
                               onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                              style={{ background: "none", border: "none", color: "#3F3B38", cursor: "pointer", display: "flex", alignItems: "center" }}
+                              disabled={item.quantity <= 1}
+                              aria-label="One fewer"
+                              title={item.quantity <= 1 ? "Use the bin to remove this item" : "One fewer"}
+                              style={{ background: "none", border: "none", color: "#3F3B38", cursor: item.quantity <= 1 ? "default" : "pointer", opacity: item.quantity <= 1 ? 0.3 : 1, display: "flex", alignItems: "center" }}
                             >
                               <Minus size={16} />
                             </button>
@@ -712,7 +771,9 @@ export default function CartPage() {
                             <button
                               className="qty-btn"
                               onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                              style={{ background: "none", border: "none", color: "#3F3B38", cursor: "pointer", display: "flex", alignItems: "center" }}
+                              disabled={item.quantity >= MAX_QUANTITY}
+                              aria-label="One more"
+                              style={{ background: "none", border: "none", color: "#3F3B38", cursor: item.quantity >= MAX_QUANTITY ? "default" : "pointer", opacity: item.quantity >= MAX_QUANTITY ? 0.3 : 1, display: "flex", alignItems: "center" }}
                             >
                               <Plus size={16} />
                             </button>
@@ -1040,7 +1101,8 @@ export default function CartPage() {
                   id="custom-requests"
                   rows={3}
                   value={customRequest}
-                  onChange={(e) => setCustomRequest(e.target.value)}
+                  maxLength={CUSTOM_REQUEST_MAX}
+                  onChange={(e) => setCustomRequest(e.target.value.slice(0, CUSTOM_REQUEST_MAX))}
                   placeholder="Have any special customizations, names, dates, colors, or notes? Let us know here..."
                   style={{
                     width: "100%",
@@ -1065,6 +1127,11 @@ export default function CartPage() {
                     e.currentTarget.style.boxShadow = "0 1px 3px rgba(0,0,0,0.03)";
                   }}
                 />
+                {customRequest.length > CUSTOM_REQUEST_MAX - 300 && (
+                  <span className="font-sans" style={{ alignSelf: "flex-end", fontSize: "12px", color: customRequest.length >= CUSTOM_REQUEST_MAX ? "#E05A47" : "#A89F91" }}>
+                    {customRequest.length} / {CUSTOM_REQUEST_MAX} characters
+                  </span>
+                )}
               </div>
 
               {/* Order spec list */}

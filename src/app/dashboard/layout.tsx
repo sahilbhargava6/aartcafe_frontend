@@ -39,6 +39,18 @@ export default function DashboardLayout({
       }
 
       setIsAuthenticated(true);
+
+      fetch("https://aartcafe-backend-production-rjudvs.laravel.cloud/api/me", {
+        headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      })
+        .then((res) => {
+          if (res.status !== 401) return;
+          localStorage.removeItem("admin_token");
+          localStorage.removeItem("admin_user");
+          localStorage.removeItem("admin_login_time");
+          window.location.href = "/signin?expired=1";
+        })
+        .catch(() => {});
     }
   }, []);
 

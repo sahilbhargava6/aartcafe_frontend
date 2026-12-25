@@ -41,6 +41,17 @@ export function formatCartTotal(cart: CartItem[], cartTotal: number) {
   return cartTotal > 0 ? `₹${cartTotal} + on request` : "On request";
 }
 
+export const MAX_QUANTITY = 99;
+
+// Two bag lines for the very same thing
+const sameLine = (a: Omit<CartItem, "quantity">, b: Omit<CartItem, "quantity">) =>
+  !!a.productId &&
+  a.productId === b.productId &&
+  a.price === b.price &&
+  (a.image || "") === (b.image || "") &&
+  JSON.stringify([...(a.optionIds || [])].sort()) === JSON.stringify([...(b.optionIds || [])].sort()) &&
+  JSON.stringify(a.selectedOptions || []) === JSON.stringify(b.selectedOptions || []);
+
 export function CartProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -78,11 +89,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
 
     setCart((prevCart) => {
-      const existingItem = prevCart.find((item) => item.id === newItem.id);
+      // The same thing added again (same product, choices, typed text and photo) just raises the
+      // quantity, instead of a second identical line
+      const existingItem = prevCart.find((item) => item.id === newItem.id || sameLine(item, newItem));
       if (existingItem) {
         return prevCart.map((item) =>
-          item.id === newItem.id
-            ? { ...item, quantity: item.quantity + 1 }
+          item === existingItem
+            ? { ...item, quantity: Math.min(MAX_QUANTITY, item.quantity + 1) }
             : item
         );
       }
@@ -95,14 +108,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setCart((prevCart) => prevCart.filter((item) => item.id !== id));
   };
 
+  // 1 to 99: pressing − on 1 keeps 1 (the bin button removes an item), so it can't vanish by accident
   const updateQuantity = (id: string, quantity: number) => {
-    if (quantity <= 0) {
-      removeFromBag(id);
-      return;
-    }
+    const next = Math.max(1, Math.min(MAX_QUANTITY, Math.round(quantity) || 1));
     setCart((prevCart) =>
       prevCart.map((item) =>
-        item.id === id ? { ...item, quantity } : item
+        item.id === id ? { ...item, quantity: next } : item
       )
     );
   };

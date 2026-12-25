@@ -212,6 +212,8 @@ export default function CartDrawer() {
                         <button
                           className="cart-drawer-qty-btn"
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          disabled={item.quantity <= 1}
+                          aria-label="One fewer"
                           style={{
                             border: "none",
                             background: "none",
@@ -220,7 +222,8 @@ export default function CartDrawer() {
                             display: "flex",
                             alignItems: "center",
                             justifyContent: "center",
-                            cursor: "pointer",
+                            cursor: item.quantity <= 1 ? "default" : "pointer",
+                            opacity: item.quantity <= 1 ? 0.3 : 1,
                           }}
                         >
                           <Minus size={12} />

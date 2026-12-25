@@ -9,7 +9,7 @@ import Footer from "@/components/Footer";
 import { useCart } from "@/context/CartContext";
 import { salePrice, originalPrice, formatRupees } from "@/lib/price";
 import { metaTrack, metaProduct } from "@/lib/metaPixel";
-import { textDeclined, textWanted, YOUR_TEXT } from "@/lib/productOptions";
+import { textWanted, textBoxVisibility, YOUR_TEXT } from "@/lib/productOptions";
 import { Heart, ChevronDown, Truck, ArrowLeft } from "lucide-react";
 
 // An attribute value as the API sends it; `links` are the options of other attributes it is
@@ -81,6 +81,9 @@ const cascadeBelow = (attributes: Attribute[], index: number, selected: Selectio
 };
 
 // Starting choices: the first option of each attribute that goes with the ones above it
+// A new bag line for a product (each add is its own line, with its own choices)
+const bagLineId = (productId: number | string) => `${productId}-${Date.now()}`;
+
 const initialSelections = (attributes: Attribute[]): Selections => {
   const selected: Selections = {};
   attributes.forEach((attr, index) => {
@@ -236,15 +239,16 @@ export default function ProductDetailsPage() {
         setSelectedAttributes(selections);
         setSelectedImageIndex(photoIndexFor(data, selections));
       })
-      .catch(() => {
-        // Fallback: search in all products list
+      .catch(() =>
+        // Fallback for older links: the same product written slightly differently (capitals, or
+        // its name instead of its page address). Anything else shows "Product Not Found".
         fetch("https://aartcafe-backend-production-rjudvs.laravel.cloud/api/products")
           .then((res) => res.json())
           .then((allProducts) => {
             if (Array.isArray(allProducts)) {
               const matched = allProducts.find(
-                (p: any) => p.slug === slug || p.slug?.toLowerCase() === slug.toLowerCase() || p.title.toLowerCase().replace(/\s+/g, "-") === slug
-              ) || allProducts[0];
+                (p: any) => p.slug === slug || p.slug?.toLowerCase() === slug.toLowerCase() || p.title.toLowerCase().replace(/\s+/g, "-") === slug.toLowerCase()
+              );
               if (matched) {
                 setProductData(matched);
                 const selections = initialSelections(Array.isArray(matched.attributes) ? matched.attributes : []);
@@ -253,8 +257,9 @@ export default function ProductDetailsPage() {
               }
               setRelatedProducts(allProducts.filter((p: any) => p.id !== matched?.id).slice(0, 4));
             }
-          });
-      })
+          })
+          .catch(() => {})
+      )
       .finally(() => setLoading(false));
 
     // Fetch related products
@@ -312,21 +317,16 @@ export default function ProductDetailsPage() {
     return Math.max(0, total);
   };
 
-  // "Add custom text: No" hides the product's text fields; "Yes" shows a box for the customer's
-  // text (when the product has no text field of its own)
+  // Text boxes follow their own "available only with" links (see textBoxVisibility), so a product
+  // can have, say, an always-there jewellery box and a couple-name box only with "Add text: Yes"
   const attributeList: Attribute[] = productData?.attributes || [];
-  const noText = textDeclined(attributeList, selectedAttributes);
   const textChoice = textWanted(attributeList, selectedAttributes);
   const hasOwnTextField = attributeList.some((a) => a.type === "text");
+  // "Add text: Yes" on a product with no text box of its own: a box for the customer's text
   const askForText = !!textChoice && !hasOwnTextField;
-  // A text box linked to a choice ("available only with", e.g. Required Text → Text required: Yes)
-  // shows only while that choice is picked
-  const textBoxShown = (attr: Attribute, index: number) =>
-    attr.type !== "text" ||
-    !(attr.values || []).some((v) => v.links?.length) ||
-    (attr.values || []).some((v) => fitsAbove(attributeList, index, v, selectedAttributes));
+  const textBoxShown = textBoxVisibility(attributeList, selectedAttributes, (attr, value) => fitsSelection(attributeList, attr, value as Option, selectedAttributes));
   // The attributes that go with the order: not the text boxes the customer can't see
-  const orderedAttributes = attributeList.filter((a, i) => !(a.type === "text" && (noText || !textBoxShown(a, i))));
+  const orderedAttributes = attributeList.filter((a) => textBoxShown(a));
 
   const calculateOriginalTotalPrice = () => {
     if (!productData) return 0;
@@ -369,7 +369,7 @@ export default function ProductDetailsPage() {
     const photos = galleryOf(productData);
 
     addToBag({
-      id: `${productData.id}-${Date.now()}`,
+      id: bagLineId(productData.id),
       title: `${productData.title}${attrSummary ? ` (${attrSummary})` : ""}`,
       productTitle: productData.title,
       price: finalPrice,
@@ -619,7 +619,7 @@ export default function ProductDetailsPage() {
 
                     if (!isTextInput && shownValues.length === 0) return null;
                     // The customer chose no text: no box for it
-                    if (isTextInput && (noText || !textBoxShown(attr, attrIndex))) return null;
+                    if (isTextInput && !textBoxShown(attr)) return null;
 
                     // Small photo for options linked to one of the gallery photos
                     const swatch = (opt: Option) =>
